@@ -1,0 +1,14 @@
+# Build artifacts
+build/
+**/build/
+*.o
+*.d
+*.elf
+*.bin
+*.map
+*.disasm.txt
+
+# macOS / editors
+.DS_Store
+*.swp
+*~
