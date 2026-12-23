@@ -32,6 +32,13 @@ _start64:
     str x1, [x0, #24]
     dsb sy
 
+    /* Enable Cortex-A57 hardware cache coherency (CPUECTLR_EL1.SMPEN = 1)
+     * BEFORE enabling D-cache */
+    mrs x1, S3_1_c15_c2_1
+    orr x1, x1, #(1 << 6)
+    msr S3_1_c15_c2_1, x1
+    isb
+
     /* Enable MMU + I-Cache + D-Cache in EL3 */
     ldr x1, =0x000000000000FF00
     msr mair_el3, x1

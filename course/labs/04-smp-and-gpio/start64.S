@@ -56,6 +56,13 @@ wait_mmu_ready:
     b 3b
 
 enable_mmu_caches:
+    /* Enable Cortex-A57 hardware cache coherency (CPUECTLR_EL1.SMPEN = 1)
+     * BEFORE enabling D-cache, so Cores 0..3 snoop each other's L1 caches */
+    mrs x1, S3_1_c15_c2_1
+    orr x1, x1, #(1 << 6)
+    msr S3_1_c15_c2_1, x1
+    isb
+
     ldr x0, =mmu_l1_table
     ldr x1, =0x000000000000FF00
     msr mair_el3, x1

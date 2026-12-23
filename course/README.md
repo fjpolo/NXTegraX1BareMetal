@@ -39,3 +39,4 @@ docker run --rm -v "$PWD":/bm -w /bm devkitpro/devkita64 make
 ## Offline Reading & Datasheets
 - **EPUB**: [Tegra_X1_Bare_Metal_Course.epub](Tegra_X1_Bare_Metal_Course.epub) (generated via `python3 build_epub.py`)
 - **Datasheets**: [datasheets/](datasheets/) contains the ARMv8-A Architecture Reference Manual, Cortex-A57 MPCore TRM, ARM7TDMI TRM, Maxwell Tuning Guide, and MAX77620 PMIC datasheet.
+

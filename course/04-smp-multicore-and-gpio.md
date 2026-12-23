@@ -6,8 +6,40 @@ In [ccplex/start64.S](../ccplex/start64.S), all 4 cores execute the same EL3 MMU
 - **Core 0** zeroes `.bss`, sets `g_smp_ready = 1`, executes `sev`, and enters `kernel64_main()`.
 - **Cores 1–3** wait in `wfe` until `g_smp_ready == 1`, then enter `secondary_main(core_id)` in [ccplex/main64.c](../ccplex/main64.c).
 
-### Parallel Frame Rendering
-In Modes 2 (Plasma) and 3 (Mandelbrot Zoomer), Core 0 increments `g_smp_epoch` and issues `sev`. All 4 cores simultaneously compute horizontal slices (`y = 80 + core_id * 145`) and signal completion in `g_smp_done`.
+### Parallel Frame Rendering (Modes 2 & 3 in `ccplex/main64.c`)
+In `TegraBareMetal.bin` ([ccplex/main64.c](../ccplex/main64.c)), Modes 2 and 3 use a **static horizontal strip decomposition** across all 4 Cortex-A57 cores:
+- Each frame, Core 0 updates `g_smp_epoch`, issues `dsb sy; sev` to wake Cores 1–3, renders its own strip (`core_id = 0`), and waits via `wfe` until `g_smp_done == 0x0E` (bits 1–3 set by Cores 1–3).
+- Each core (`core_id = 0..3`) executes `render_smp_slice()` over `x ∈ [40, 1240)` and a disjoint 145-pixel-tall band `y ∈ [80 + core_id * 145, 80 + (core_id + 1) * 145)` (clamped at `660`), so no two cores ever write to the same pixel and no per-pixel locks are needed:
+  - **Mode 2 — 4-Core SMP Plasma**: Evaluates a 2D integer-sine interference pattern in 4×4 pixel blocks (`x += 4, y += 4`):
+    - Computes `v = fp_sin(x + frame * 6) + fp_cos(y - frame * 4) + fp_sin((x + y) >> 1)` using a fixed-point lookup/polynomial helper (no floating-point division).
+    - Maps `v` directly into RGB channels (`R = (v >> 5) + 128`, `G = (v >> 4) + 64`, `B = 0xA0`) and fills each 4×4 block in the backbuffer.
+  - **Mode 3 — 4-Core SMP Mandelbrot Zoomer**: Computes a Q12 fixed-point (`1.0 == 4096`) Mandelbrot fractal zoom in 2×2 pixel blocks (`x += 2, y += 2`):
+    - Centers on `(-0.745, +0.110)` (`cx_off = -3050`, `cy_off = 450` in Q12) with `zoom = 140 + (frame & 127) * 6`, cycling through 128 zoom steps.
+    - Iterates `z_{n+1} = z_n^2 + c` up to 24 iterations using Q12 integer arithmetic (`zr2 = (zr * zr) >> 12`, `zi2 = (zi * zi) >> 12`, escape when `zr2 + zi2 > (4 << 12)`).
+    - Interior points (`iter == 24`) are drawn dark (`0xFF080404`); escaped points map `iter` to a warm-to-cool gradient (`R = iter * 10`, `G = iter * 6`, `B = 255 - iter * 8`).
+
+### How `WFE` and `SEV` Work (ARMv8-A Event Register)
+Every Cortex-A57 core has a 1-bit hardware **Event Register** that makes `WFE`/`SEV` race-free without interrupts or OS locks:
+- **`WFE` (Wait For Event)**: Checks the core's local Event Register:
+  - If **1**, it clears the Event Register to `0` and returns immediately (no sleep).
+  - If **0**, it puts the core into a low-power standby state (clock-gated) until an event arrives (such as `SEV`, an exception, or a cache-line monitor clear).
+  - Because `WFE` is always wrapped in a condition loop (`while (g_smp_epoch == seen_epoch) wfe;`), spurious wakeups are harmless and a `SEV` that arrives *before* `WFE` still latches the Event Register to `1` so the wakeup is never lost.
+- **`SEV` (Send Event)**: Broadcasts an event pulse to **all** cores in the cluster (including itself), setting every core's Event Register to `1`.
+- **Memory ordering (`dsb sy` before `sev`)**: `SEV` does not order memory writes by itself, so Core 0 always executes `dsb sy` after writing `g_smp_ready` or `g_smp_epoch` and before `sev` to guarantee all secondary cores observe the updated value as soon as they wake.
+
+### Interactive Modes (`TegraBareMetal.bin`) & How to Switch Them
+The full `TegraBareMetal.bin` payload ([ccplex/main64.c](../ccplex/main64.c)) runs 4 interactive visual/benchmark modes in a loop (`mode = 0..3`):
+- **Mode 0 — 3D Starfield & Lit Cube**: Single-core fixed-point 3D projection of a 64-star starfield and a rotating shaded cube.
+- **Mode 1 — Tegra X1 Hardware Telemetry**: Live register readout (`MIDR_EL1`, `APBMISC_GP_HIDREV`, `FUSE_SKU_INFO`, `MC_EMEM_CFG`, `CAR_PLLX_BASE`, `SMP_MASK`, `DC_A_FB0`).
+- **Mode 2 — 4-Core SMP Plasma**: Multi-core 2D sine-wave plasma benchmark.
+- **Mode 3 — 4-Core SMP Mandelbrot Zoomer**: Multi-core Q12 fixed-point fractal zoomer.
+
+**How to change modes**:
+- Each frame, Core 0 polls `GPIO_X_IN` (`0x6000D53C`) and converts the active-low Vol+ (bit 6) and Vol- (bit 7) signals into a 2-bit active-high mask: `btn = ((~gpio_in) >> 6) & 3`.
+- **Rising-edge detection** (`(btn & mask) && !(prev_btn & mask)`) prevents holding a button from cycling modes every frame:
+  - Press **Vol+** (`btn & 1`): advances to the next mode (`mode = (mode + 1) % 4`).
+  - Press **Vol-** (`btn & 2`): steps to the previous mode (`mode = (mode + 3) % 4`).
+  - Hold **Vol+ & Vol-** together (`btn == 3`) for 30 frames (~0.5s): calls `reboot_to_rcm()` to return cleanly to Hekate.
 
 ## Bare-Metal GPIO Input & Safe Reboot
 - **Vol+ / Vol-** are wired to Tegra **GPIO Port X** (`0x6000D50C` CNF, `0x6000D51C` OE, `0x6000D53C` IN, bits 6 & 7, active-low).
