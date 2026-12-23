@@ -6,6 +6,20 @@ In [ccplex/start64.S](../ccplex/start64.S), all 4 cores execute the same EL3 MMU
 - **Core 0** zeroes `.bss`, sets `g_smp_ready = 1`, executes `sev`, and enters `kernel64_main()`.
 - **Cores 1–3** wait in `wfe` until `g_smp_ready == 1`, then enter `secondary_main(core_id)` in [ccplex/main64.c](../ccplex/main64.c).
 
+### Interactive Modes (`TegraBareMetal.bin`) & How to Switch Them
+The full `TegraBareMetal.bin` payload ([ccplex/main64.c](../ccplex/main64.c)) runs 4 interactive visual/benchmark modes in a loop (`mode = 0..3`):
+- **Mode 0 — 3D Starfield & Lit Cube**: Single-core fixed-point 3D projection of a 64-star starfield and a rotating shaded cube.
+- **Mode 1 — Tegra X1 Hardware Telemetry**: Live register readout (`MIDR_EL1`, `APBMISC_GP_HIDREV`, `FUSE_SKU_INFO`, `MC_EMEM_CFG`, `CAR_PLLX_BASE`, `SMP_MASK`, `DC_A_FB0`).
+- **Mode 2 — 4-Core SMP Plasma**: Multi-core 2D sine-wave plasma benchmark.
+- **Mode 3 — 4-Core SMP Mandelbrot Zoomer**: Multi-core Q12 fixed-point fractal zoomer.
+
+**How to change modes**:
+- Each frame, Core 0 polls `GPIO_X_IN` (`0x6000D53C`) and converts the active-low Vol+ (bit 6) and Vol- (bit 7) signals into a 2-bit active-high mask: `btn = ((~gpio_in) >> 6) & 3`.
+- **Rising-edge detection** (`(btn & mask) && !(prev_btn & mask)`) prevents holding a button from cycling modes every frame:
+  - Press **Vol+** (`btn & 1`): advances to the next mode (`mode = (mode + 1) % 4`).
+  - Press **Vol-** (`btn & 2`): steps to the previous mode (`mode = (mode + 3) % 4`).
+  - Hold **Vol+ & Vol-** together (`btn == 3`) for 30 frames (~0.5s): calls `reboot_to_rcm()` to return cleanly to Hekate.
+
 ### Parallel Frame Rendering (Modes 2 & 3 in `ccplex/main64.c`)
 In `TegraBareMetal.bin` ([ccplex/main64.c](../ccplex/main64.c)), Modes 2 and 3 use a **static horizontal strip decomposition** across all 4 Cortex-A57 cores:
 - Each frame, Core 0 updates `g_smp_epoch`, issues `dsb sy; sev` to wake Cores 1–3, renders its own strip (`core_id = 0`), and waits via `wfe` until `g_smp_done == 0x0E` (bits 1–3 set by Cores 1–3).
@@ -26,20 +40,6 @@ Every Cortex-A57 core has a 1-bit hardware **Event Register** that makes `WFE`/`
   - Because `WFE` is always wrapped in a condition loop (`while (g_smp_epoch == seen_epoch) wfe;`), spurious wakeups are harmless and a `SEV` that arrives *before* `WFE` still latches the Event Register to `1` so the wakeup is never lost.
 - **`SEV` (Send Event)**: Broadcasts an event pulse to **all** cores in the cluster (including itself), setting every core's Event Register to `1`.
 - **Memory ordering (`dsb sy` before `sev`)**: `SEV` does not order memory writes by itself, so Core 0 always executes `dsb sy` after writing `g_smp_ready` or `g_smp_epoch` and before `sev` to guarantee all secondary cores observe the updated value as soon as they wake.
-
-### Interactive Modes (`TegraBareMetal.bin`) & How to Switch Them
-The full `TegraBareMetal.bin` payload ([ccplex/main64.c](../ccplex/main64.c)) runs 4 interactive visual/benchmark modes in a loop (`mode = 0..3`):
-- **Mode 0 — 3D Starfield & Lit Cube**: Single-core fixed-point 3D projection of a 64-star starfield and a rotating shaded cube.
-- **Mode 1 — Tegra X1 Hardware Telemetry**: Live register readout (`MIDR_EL1`, `APBMISC_GP_HIDREV`, `FUSE_SKU_INFO`, `MC_EMEM_CFG`, `CAR_PLLX_BASE`, `SMP_MASK`, `DC_A_FB0`).
-- **Mode 2 — 4-Core SMP Plasma**: Multi-core 2D sine-wave plasma benchmark.
-- **Mode 3 — 4-Core SMP Mandelbrot Zoomer**: Multi-core Q12 fixed-point fractal zoomer.
-
-**How to change modes**:
-- Each frame, Core 0 polls `GPIO_X_IN` (`0x6000D53C`) and converts the active-low Vol+ (bit 6) and Vol- (bit 7) signals into a 2-bit active-high mask: `btn = ((~gpio_in) >> 6) & 3`.
-- **Rising-edge detection** (`(btn & mask) && !(prev_btn & mask)`) prevents holding a button from cycling modes every frame:
-  - Press **Vol+** (`btn & 1`): advances to the next mode (`mode = (mode + 1) % 4`).
-  - Press **Vol-** (`btn & 2`): steps to the previous mode (`mode = (mode + 3) % 4`).
-  - Hold **Vol+ & Vol-** together (`btn == 3`) for 30 frames (~0.5s): calls `reboot_to_rcm()` to return cleanly to Hekate.
 
 ## Bare-Metal GPIO Input & Safe Reboot
 - **Vol+ / Vol-** are wired to Tegra **GPIO Port X** (`0x6000D50C` CNF, `0x6000D51C` OE, `0x6000D53C` IN, bits 6 & 7, active-low).
