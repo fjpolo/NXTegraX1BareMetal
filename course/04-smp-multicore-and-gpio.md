@@ -7,7 +7,7 @@ In [ccplex/start64.S](../ccplex/start64.S), all 4 cores execute the same EL3 MMU
 - **Cores 1–3** wait in `wfe` until `g_smp_ready == 1`, then enter `secondary_main(core_id)` in [ccplex/main64.c](../ccplex/main64.c).
 
 ### Interactive Modes (`TegraBareMetal.bin`) & How to Switch Them
-The full `TegraBareMetal.bin` payload ([ccplex/main64.c](../ccplex/main64.c)) runs 4 interactive visual/benchmark modes in a loop (`mode = 0..3`):
+In the full `TegraBareMetal.bin` payload ([ccplex/main64.c](../ccplex/main64.c)), a **"mode"** is simply a state variable (`uint32_t mode`, ranging `0..3`) that selects which of 4 built-in demos/screens Core 0 renders on each frame (unlike `labs/04-smp-and-gpio`, which only renders the 4-core color bars):
 - **Mode 0 — 3D Starfield & Lit Cube**: Single-core fixed-point 3D projection of a 64-star starfield and a rotating shaded cube.
 - **Mode 1 — Tegra X1 Hardware Telemetry**: Live register readout (`MIDR_EL1`, `APBMISC_GP_HIDREV`, `FUSE_SKU_INFO`, `MC_EMEM_CFG`, `CAR_PLLX_BASE`, `SMP_MASK`, `DC_A_FB0`).
 - **Mode 2 — 4-Core SMP Plasma**: Multi-core 2D sine-wave plasma benchmark.
