@@ -37,5 +37,9 @@ Output: `build/payload.bin` (~84 KB).
 5. Boot diagnostics are written to `sdmc:/tegra_baremetal.log`.
 
 ## Course & Reference
-See [course/00-syllabus.md](course/00-syllabus.md) and [course/06-datasheets-and-register-reference.md](course/06-datasheets-and-register-reference.md).
+This repository includes a complete 9-module bare-metal Tegra X1 course under [`course/`](course/README.md) with 7 hands-on lab projects (`labs/01-bpmp-hello` through `labs/07-maxwell-gpu-framework`), solved exercise build scripts (`build_ex*.sh`), SD deployment scripts (`deploy_sd.sh`), an EPUB edition (`course/Tegra_X1_Bare_Metal_Course.epub`), and reference datasheets (`course/datasheets/`).
+
+- [Course README](course/README.md)
+- [Syllabus](course/00-syllabus.md)
+- [Datasheets & Register Reference](course/06-datasheets-and-register-reference.md)
 
