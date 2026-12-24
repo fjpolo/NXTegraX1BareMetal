@@ -13,8 +13,11 @@
 #define TMRUS_CNTR_1US      0x60005010u
 #define CAR_BASE            0x60006000u
 #define CAR_CLK_ENB_X_SET   (CAR_BASE + 0x284u)
-#define CAR_RST_DEV_X_CLR   (CAR_BASE + 0x290u)
+#define CAR_RST_DEV_X_CLR   (CAR_BASE + 0x294u)
+#define CAR_CLK_SRC_GPUBUS  (CAR_BASE + 0x600u)
+#define CAR_PLLP_OUTC       (CAR_BASE + 0x67Cu)
 #define CAR_GPU_BIT         (1u << 24)
+#define CAR_PLLG_REF_BIT    (1u << 29)
 
 #define GPU_NV_PMC_BOOT_0   0x57000000u
 #define GM20B_ARCH_MASK     0x1FF00000u
@@ -34,6 +37,7 @@
 #define PMC_BASE            0x7000E400u
 #define PMC_CNTRL           (PMC_BASE + 0x000u)
 #define PMC_SCRATCH0        (PMC_BASE + 0x050u)
+#define PMC_GPU_RG_CNTRL    (PMC_BASE + 0x2D4u)
 #define PMC_SCRATCH0_RCM    0x02u
 #define PMC_CNTRL_MAIN_RST  0x10u
 
@@ -78,8 +82,12 @@ static inline void put_px(volatile uint32_t *fb, uint32_t stride_px, int lx, int
 }
 
 static void gpu_init(void) {
-    /* Enable GM20B GPU clock and optionally release reset */
-    REG32(CAR_CLK_ENB_X_SET) = CAR_GPU_BIT;
+    /* Enable PLLP_OUT5 (GM20B pwr clock), PLLG_REF, and GPU clock */
+    REG32(CAR_PLLP_OUTC) = (REG32(CAR_PLLP_OUTC) & 0x0000FFFFu) |
+                           (2u << 24) | (1u << 18) | (1u << 17) | (1u << 16);
+    REG32(CAR_CLK_ENB_X_SET) = CAR_GPU_BIT | CAR_PLLG_REF_BIT;
+    delay_us(10);
+    REG32(PMC_GPU_RG_CNTRL) = 0u;
     delay_us(10);
 #if !EXERCISE_HOLD_RESET
     REG32(CAR_RST_DEV_X_CLR) = CAR_GPU_BIT;
@@ -135,8 +143,46 @@ void kernel64_main(void) {
     volatile LabHandoff *h = (volatile LabHandoff *)(uintptr_t)HANDOFF_ADDR;
     uint32_t stride_px = h->stride_bytes / sizeof(uint32_t);
 
+    /* Paint a dark-blue pre-probe frame so we know CCPLEX booted even if GPU MMIO stalls */
+    volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)h->fb0;
+    for (int ly = 0; ly < LANDSCAPE_H; ly++)
+        for (int lx = 0; lx < LANDSCAPE_W; lx++)
+            put_px(fb, stride_px, lx, ly, 0xFF0D47A1u);
+    dcache_clean_range((uintptr_t)h->fb0, (uintptr_t)stride_px * sizeof(uint32_t) * PANEL_HEIGHT_PX);
+    present_fb(h->fb0);
+
     gpu_init();
+
+    /* Paint purple + 4 diagnostic LED strips (HIDREV, CLK_ENB_X, RST_DEV_X, GPU_RG_CNTRL)
+     * before reading 0x57000000 */
+    uint32_t diag[4] = {
+        REG32(0x70000804u), /* APBMISC_GP_HIDREV */
+        REG32(0x60006280u), /* CLK_OUT_ENB_X */
+        REG32(0x6000628Cu), /* RST_DEVICES_X */
+        REG32(PMC_GPU_RG_CNTRL)
+    };
+    for (int ly = 0; ly < LANDSCAPE_H; ly++) {
+        for (int lx = 0; lx < LANDSCAPE_W; lx++) {
+            uint32_t c = 0xFF6A1B9Au;
+            for (int r = 0; r < 4; r++) {
+                int y0 = 100 + r * 120;
+                if (ly >= y0 && ly < y0 + 60) {
+                    int bit_idx = 31 - (lx / (LANDSCAPE_W / 32));
+                    if (bit_idx >= 0 && bit_idx < 32 && (lx % (LANDSCAPE_W / 32)) < 32)
+                        c = (diag[r] & (1u << bit_idx)) ? COLOR_BIT_ONE : COLOR_BIT_ZERO;
+                }
+            }
+            put_px(fb, stride_px, lx, ly, c);
+        }
+    }
+    dcache_clean_range((uintptr_t)h->fb0, (uintptr_t)stride_px * sizeof(uint32_t) * PANEL_HEIGHT_PX);
+    present_fb(h->fb0);
+
+#if EXERCISE_HOLD_RESET
+    uint32_t boot0 = 0u;
+#else
     uint32_t boot0 = REG32(GPU_NV_PMC_BOOT_0);
+#endif
     uint32_t emem_cfg = REG32(MC_EMEM_CFG);
     draw_boot0_status(h->fb0, stride_px, boot0, emem_cfg);
     present_fb(h->fb0);
