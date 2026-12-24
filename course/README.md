@@ -16,6 +16,7 @@ A hands-on, nine-module bare-metal systems programming course for the **Nintendo
 | **07** | [07-how-hekate-works.md](07-how-hekate-works.md) | — | How Hekate boots, `hw_deinit()`, chainloading, and BDK integration |
 | **08** | [08-freertos-on-ccplex.md](08-freertos-on-ccplex.md) | [labs/06-freertos-ccplex](labs/06-freertos-ccplex) | Preemptive EL3 RTOS on Cortex-A57: GIC-400 + ARM Generic Timer PPI 29 (`CNTPS_CTL_EL1`) context switching |
 | **09** | [09-maxwell-gpu-framework.md](09-maxwell-gpu-framework.md) | [labs/07-maxwell-gpu-framework](labs/07-maxwell-gpu-framework) | Maxwell GM20B (`0xB1C0`) QMD/GPFIFO compute/render framework integrated with the EL3 RTOS |
+| **10** | [10-smp-rtos-and-gpu.md](10-smp-rtos-and-gpu.md) | [labs/08-smp-rtos-gpu](labs/08-smp-rtos-gpu) | 4-core Cortex-A57 SMP EL3 FreeRTOS (`LDAXR`/`STLXR` spinlocks, core affinity) + multi-core GM20B QMD submission |
 
 ## Lab Structure & Solved Exercises
 
