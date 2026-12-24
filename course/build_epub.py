@@ -17,7 +17,24 @@ CHAPTERS = [
     ("04-smp-multicore-and-gpio.md", "Module 4: 4-Core SMP, GPIO & RCM Reboot"),
     ("05-maxwell-gm20b-and-next-steps.md", "Module 5: Maxwell GM20B GPU & Next Steps"),
     ("06-datasheets-and-register-reference.md", "Module 6: Datasheets, Theory & Register Reference"),
+    ("07-how-hekate-works.md", "Module 7: How Hekate Works"),
+    ("08-freertos-on-ccplex.md", "Module 8: Preemptive RTOS on Cortex-A57 EL3"),
+    ("09-maxwell-gpu-framework.md", "Module 9: Maxwell GM20B GPU Framework & RTOS"),
+    ("10-smp-rtos-and-gpu.md", "Module 10: 4-Core SMP FreeRTOS + Maxwell GPU"),
 ]
+
+LABS = [
+    ("labs/01-bpmp-hello", "Lab 01 Source: BPMP Hello"),
+    ("labs/02-display-framebuffer", "Lab 02 Source: Display & Framebuffer"),
+    ("labs/03-ccplex-mmu", "Lab 03 Source: CCPLEX AArch64 & MMU"),
+    ("labs/04-smp-and-gpio", "Lab 04 Source: 4-Core SMP & GPIO"),
+    ("labs/05-maxwell-gpu-probe", "Lab 05 Source: Maxwell GM20B Probe"),
+    ("labs/06-freertos-ccplex", "Lab 06 Source: FreeRTOS on CCPLEX"),
+    ("labs/07-maxwell-gpu-framework", "Lab 07 Source: Maxwell GPU Framework"),
+    ("labs/08-smp-rtos-gpu", "Lab 08 Source: 4-Core SMP RTOS + GPU"),
+]
+
+SOURCE_EXTS = (".S", ".c", ".h")
 
 
 def inline_md(text: str) -> str:
@@ -173,10 +190,27 @@ def build():
     ncx_points = []
     xhtml_files = {}
 
-    for idx, (fname, title) in enumerate(CHAPTERS):
+    sections = []
+    for fname, title in CHAPTERS:
         path = os.path.join(COURSE_DIR, fname)
         with open(path, "r", encoding="utf-8") as f:
-            md_text = f.read()
+            sections.append((title, f.read()))
+
+    for lab_rel, title in LABS:
+        lab_dir = os.path.join(COURSE_DIR, lab_rel)
+        if not os.path.isdir(lab_dir):
+            continue
+        files = sorted(f for f in os.listdir(lab_dir) if f.endswith(SOURCE_EXTS))
+        parts = [f"# {title}\n"]
+        for fname in files:
+            fpath = os.path.join(lab_dir, fname)
+            with open(fpath, "r", encoding="utf-8") as f:
+                src = f.read()
+            lang = "asm" if fname.endswith(".S") else "c"
+            parts.append(f"## `{lab_rel}/{fname}`\n\n```{lang}\n{src.rstrip()}\n```\n")
+        sections.append((title, "\n".join(parts)))
+
+    for idx, (title, md_text) in enumerate(sections):
         xname = f"chap_{idx:02d}.xhtml"
         xhtml_files[xname] = md_to_xhtml(md_text, title)
         cid = f"c{idx:02d}"
