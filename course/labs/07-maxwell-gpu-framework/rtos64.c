@@ -77,7 +77,16 @@ static void timer_arm_next(void) {
     __asm__ volatile("isb");
 }
 
+#define SYSCTR0_CNTCR   0x700F0000u
+#define SYSCTR0_CNTFID0 0x700F0020u
+
 static void gic_timer_init(void) {
+    /* Enable Tegra X1 System Counter (SYSCTR0) at 19.2 MHz so CNTPCT_EL0 ticks */
+    REG32(SYSCTR0_CNTFID0) = TEGRA_CNTFREQ;
+    REG32(SYSCTR0_CNTCR)   = 3u; /* EN=1, HDBG=1 */
+    uint64_t freq = TEGRA_CNTFREQ;
+    __asm__ volatile("msr cntfrq_el0, %0" :: "r"(freq));
+
     /* Route EL3 IRQs/FIQs to EL3 and install vector table */
     uint64_t scr;
     __asm__ volatile("mrs %0, scr_el3" : "=r"(scr));
@@ -89,6 +98,7 @@ static void gic_timer_init(void) {
     /* GIC-400 Group 0 enable for PPI 29 (EL3 Secure Physical Timer) */
     REG32(GICD_CTLR) = 0u;
     REG32(GICD_IGROUPR0) = 0u;
+    REG32(GICD_BASE + 0x41Cu) &= ~(0xFFu << 8); /* Priority 0 for PPI 29 */
     REG32(GICD_ISENABLER0) = (1u << TIMER_PPI_EL3);
     REG32(GICD_CTLR) = 1u;
 

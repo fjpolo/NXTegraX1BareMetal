@@ -4,9 +4,12 @@
 
 #define TMRUS_CNTR_1US      0x60005010u
 #define CAR_BASE            0x60006000u
-#define CAR_CLK_ENB_X_SET   (CAR_BASE + 0x280u)
+#define CAR_CLK_ENB_X_SET   (CAR_BASE + 0x284u)
 #define CAR_RST_DEV_X_CLR   (CAR_BASE + 0x294u)
+#define CAR_PLLP_OUTC       (CAR_BASE + 0x67Cu)
 #define CAR_GPU_BIT         (1u << 24)
+#define CAR_PLLG_REF_BIT    (1u << 29)
+#define PMC_GPU_RG_CNTRL    0x7000E6D4u
 
 /* Maxwell GM20B MMIO */
 #define GPU_BASE            0x57000000u
@@ -108,8 +111,12 @@ static void task_gpu_worker(void *arg) {
 }
 
 void gpu_fw_init(void) {
-    /* Enable GM20B GPU clock and release reset */
-    REG32(CAR_CLK_ENB_X_SET) = CAR_GPU_BIT;
+    /* Enable PLLP_OUT5 (GM20B pwr clock), PLLG_REF, and GPU clock, unclamp, and release reset */
+    REG32(CAR_PLLP_OUTC) = (REG32(CAR_PLLP_OUTC) & 0x0000FFFFu) |
+                           (2u << 24) | (1u << 18) | (1u << 17) | (1u << 16);
+    REG32(CAR_CLK_ENB_X_SET) = CAR_GPU_BIT | CAR_PLLG_REF_BIT;
+    delay_us(10);
+    REG32(PMC_GPU_RG_CNTRL) = 0u;
     delay_us(10);
     REG32(CAR_RST_DEV_X_CLR) = CAR_GPU_BIT;
     delay_us(100);

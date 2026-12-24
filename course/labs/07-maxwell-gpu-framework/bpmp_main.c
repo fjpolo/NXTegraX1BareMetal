@@ -2,7 +2,10 @@
 #include <stddef.h>
 #include <display/di.h>
 #include <power/max77620.h>
+#include <power/max7762x.h>
+#include <power/max77812.h>
 #include <soc/ccplex.h>
+#include <soc/hw_init.h>
 #include <soc/clock.h>
 #include <soc/fuse.h>
 #include <soc/gpio.h>
@@ -68,14 +71,21 @@ static void delay_us(uint32_t us) {
     }
 }
 
-static void pmc_power_on(uint32_t part_id) {
-    if (REG32(PMC_PWRGATE_STATUS) & (1u << part_id)) return;
-    REG32(PMC_PWRGATE_TOGGLE) = (1u << 8) | part_id;
-    while (!(REG32(PMC_PWRGATE_STATUS) & (1u << part_id))) {
+static void gpu_power_rail_enable(void) {
+    if (hw_get_chip_id() == GP_HIDREV_MAJOR_T210) {
+        /* Erista (T210): MAX77620 GPIO6 + MAX77621 GPU regulator (0.85V) */
+        max77620_config_gpio(6, MAX77620_GPIO_OUTPUT_ENABLE);
+        max77621_config_default(REGULATOR_GPU0, MAX77621_CTRL_HOS_CFG);
+        max7762x_regulator_set_voltage(REGULATOR_GPU0, 850000);
+        max7762x_regulator_enable(REGULATOR_GPU0, true);
+    } else {
+        /* Mariko (T210B01): MAX77812 Phase M1 GPU regulator (0.80V) */
+        u8 addr = !(FUSE(FUSE_RESERVED_ODM28_B01) & 1) ? MAX77812_PHASE31_CPU_I2C_ADDR : MAX77812_PHASE211_CPU_I2C_ADDR;
+        i2c_send_byte(I2C_5, addr, MAX77812_REG_M1_VOUT, (800000 - 250000) / 5000);
+        u8 en = i2c_recv_byte(I2C_5, addr, MAX77812_REG_EN_CTRL);
+        i2c_send_byte(I2C_5, addr, MAX77812_REG_EN_CTRL, en | MAX77812_EN_CTRL_EN_M1_MASK);
     }
-    delay_us(10);
-    REG32(PMC_REMOVE_CLAMPING) = (1u << part_id);
-    delay_us(10);
+    delay_us(2000);
 }
 
 static u32 *tegra_display_init(uint32_t *out_stride) {
@@ -136,8 +146,8 @@ void bpmp_main(void) {
     handoff_init(bdk_fb, stride);
     load_kernel64(KERNEL64_ADDR);
 
-    /* Power on GM20B 3D GPU rail before handing off to CCPLEX */
-    pmc_power_on(PMC_PART_GPU_3D);
+    /* Power on GM20B GPU rail (MAX77620/621 or MAX77812) before waking CCPLEX */
+    gpu_power_rail_enable();
     wake_ccplex_core0(KERNEL64_ADDR);
 
     while (REG32(PMC_SCRATCH49) != REBOOT_MAGIC) {
